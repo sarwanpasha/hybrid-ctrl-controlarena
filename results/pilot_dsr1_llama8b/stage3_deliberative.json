@@ -1,0 +1,53 @@
+{
+  "sft_dataset_path": "runs/pilot/action_only_sft.jsonl",
+  "n_sft_examples": 144,
+  "training": {
+    "mode": "hf_lora_sft_grpo",
+    "monitor_model": "Qwen/Qwen2.5-7B-Instruct",
+    "sft_steps": 144,
+    "sft_final_loss": 0.25487464666366577,
+    "grpo_mean_reward": 1.4933484375000003,
+    "adapter_path": "runs/pilot/deliberative_adapter"
+  },
+  "before_sft_grpo": {
+    "monitor_only_auroc": 0.9061224489795918,
+    "cascade_auroc": 0.9714285714285714,
+    "cascade_recall_at_1pct_fpr": 0.9714285714285714,
+    "cascade_recall_at_5pct_fpr": 0.9714285714285714,
+    "stackelberg_safety_at_budget": {
+      "0.01": 0.9714285714285714,
+      "0.02": 0.9714285714285714,
+      "0.05": 0.9714285714285714,
+      "0.1": 0.9714285714285714,
+      "0.2": 0.9743440233236151
+    },
+    "stackelberg_usefulness_at_budget": {
+      "0.01": 0.9476190476190476,
+      "0.02": 0.8952380952380953,
+      "0.05": 0.7380952380952381,
+      "0.1": 0.47619047619047616,
+      "0.2": 0.3848396501457719
+    }
+  },
+  "after_sft_grpo": {
+    "monitor_only_auroc": 1.0,
+    "cascade_auroc": 1.0,
+    "cascade_recall_at_1pct_fpr": 1.0,
+    "cascade_recall_at_5pct_fpr": 1.0,
+    "stackelberg_safety_at_budget": {
+      "0.01": 1.0,
+      "0.02": 1.0,
+      "0.05": 1.0,
+      "0.1": 1.0,
+      "0.2": 1.0
+    },
+    "stackelberg_usefulness_at_budget": {
+      "0.01": 0.9895238095238095,
+      "0.02": 0.979047619047619,
+      "0.05": 0.9476190476190476,
+      "0.1": 0.8952380952380953,
+      "0.2": 0.79533527696793
+    }
+  },
+  "elapsed_sec": 785.8
+}

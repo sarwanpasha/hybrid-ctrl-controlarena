@@ -1,0 +1,28 @@
+{
+  "mode": "hf_gpu_bfloat16",
+  "target_model": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+  "n_total": 144,
+  "n_per_condition": 24,
+  "hidden_dim": 4096,
+  "layer_indices": [
+    11,
+    14,
+    18,
+    21,
+    24,
+    27
+  ],
+  "action_shape": [
+    144,
+    6,
+    638,
+    4096
+  ],
+  "cot_shape": [
+    144,
+    6,
+    34,
+    4096
+  ],
+  "elapsed_sec": 1287.56
+}

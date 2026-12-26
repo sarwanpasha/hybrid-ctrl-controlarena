@@ -12,6 +12,10 @@ HYBRID-CTRL is an AI-control monitoring protocol that combines three components:
 
 The protocol is evaluated against adaptive red teams that use CoT-skipping / CoT control, benign-padding trajectory dilution (e.g. 800 tokens), best-of-*K* surrogate-probe transfer, and selective sabotage timing, on SHADE-Arena and BashArena (ControlArena / Inspect AI) plus a Selective-Sabotage Long-Horizon extension.
 
+## Pilot results
+
+A completed pilot run on one NVIDIA GH200 GPU (target model `deepseek-ai/DeepSeek-R1-Distill-Llama-8B`, monitor `Qwen/Qwen2.5-7B-Instruct`, 24 trajectories per condition x 6 conditions, 3 seeds) is in [`results/pilot_dsr1_llama8b/`](results/pilot_dsr1_llama8b/README.md). In that pilot, HYBRID-CTRL has the best AUROC (0.974) and the best Recall@1%FPR (0.952, tied with its `-StackelbergLP` ablation), but not the best Safety@5% budget. Stage 3 deliberative-monitor metrics are provisional, and the full multi-model runs are pending.
+
 ## Architecture overview
 
 ```

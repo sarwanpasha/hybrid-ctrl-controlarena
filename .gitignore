@@ -21,7 +21,8 @@ env/
 htmlcov/
 
 # Experiment outputs (regenerable)
-results/
+results/*
+!results/pilot_dsr1_llama8b/
 outputs/
 logs/
 *.log

@@ -1,0 +1,24 @@
+\begin{table}[t]
+\centering
+\small
+\caption{HYBRID-CTRL vs. SOTA Monitoring Baselines and Ablations (mean across seeds, 95\% bootstrap CI).}
+\label{tab:hybrid_ctrl_main}
+\begin{tabular}{lccccc}
+\toprule
+Method & AUROC (95\% CI) & Rec@1\%FPR & Rec@5\%FPR & Safety@$B{=}0.05$ & Useful@$B{=}0.05$ \\
+\midrule
+\textbf{HYBRID-CTRL (Ours)} & 0.974 [0.923, 0.987] & 0.952 & 0.952 & 0.933 & 0.878 \\
+MeanPoolLinearProbe & 0.894 [0.805, 0.965] & 0.724 & 0.752 & 0.733 & 0.810 \\
+AttentionProbe (Ronchetti 2026) & 0.878 [0.676, 0.941] & 0.762 & 0.848 & 0.962 & 0.619 \\
+FIBSProbe (FAR.AI 2026) & 0.937 [0.832, 0.988] & 0.714 & 0.790 & 0.943 & 0.810 \\
+CoTBlackBoxMonitor & 0.893 [0.847, 0.932] & 0.924 & 0.924 & 1.000 & 0.000 \\
+ActionOnlyMonitor & 0.931 [0.892, 0.963] & 0.933 & 0.933 & 0.962 & 0.333 \\
+FixedThresholdCascade & 0.963 [0.926, 0.987] & 0.914 & 0.924 & 0.848 & 0.905 \\
+Ablation: -OrthogonalReg & 0.902 [0.790, 0.990] & 0.543 & 0.924 & 0.962 & 0.843 \\
+Ablation: -SlidingWindowTopK & 0.974 [0.937, 0.993] & 0.914 & 0.914 & 0.924 & 0.948 \\
+Ablation: -PGD & 0.973 [0.923, 0.987] & 0.914 & 0.924 & 0.962 & 0.913 \\
+Ablation: -StackelbergLP & 0.974 [0.923, 0.987] & 0.952 & 0.952 & 0.933 & 0.667 \\
+Ablation: -DeliberativeMonitor & 0.932 [0.869, 0.972] & 0.810 & 0.838 & 0.888 & 0.906 \\
+\bottomrule
+\end{tabular}
+\end{table}
