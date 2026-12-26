@@ -24,6 +24,7 @@ htmlcov/
 results/*
 !results/pilot_dsr1_llama8b/
 !results/interp_pilot/
+!results/theory_sweep/
 outputs/
 logs/
 *.log

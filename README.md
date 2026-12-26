@@ -16,6 +16,8 @@ The protocol is evaluated against adaptive red teams that use CoT-skipping / CoT
 
 A completed pilot run on one NVIDIA GH200 GPU (target model `deepseek-ai/DeepSeek-R1-Distill-Llama-8B`, monitor `Qwen/Qwen2.5-7B-Instruct`, 24 trajectories per condition x 6 conditions, 3 seeds) is in [`results/pilot_dsr1_llama8b/`](results/pilot_dsr1_llama8b/README.md). In that pilot, HYBRID-CTRL has the best AUROC (0.974) and the best Recall@1%FPR (0.952, tied with its `-StackelbergLP` ablation), but not the best Safety@5% budget. Stage 3 deliberative-monitor metrics are provisional, and the full multi-model runs are pending.
 
+A MASP hyperparameter sensitivity sweep on the same saved pilot activations (18 configurations, 3 seeds) is in [`results/theory_sweep/`](results/theory_sweep/README.md), together with the script that regenerates its figure (`scripts/plot_theory_sensitivity.py`).
+
 ## Architecture overview
 
 ```
