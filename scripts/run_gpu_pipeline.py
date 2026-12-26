@@ -1357,14 +1357,32 @@ def run_stage_probes(
     return summary
 
 
+# Publication font sizes chosen so that text stays large and readable when the
+# figures are included at ICML column / page width.
+PUBLICATION_RC = {
+    "font.size": 14,
+    "axes.titlesize": 16,
+    "axes.labelsize": 15,
+    "xtick.labelsize": 13,
+    "ytick.labelsize": 13,
+    "legend.fontsize": 13,
+    "figure.titlesize": 17,
+    "axes.titleweight": "bold",
+    "savefig.dpi": 300,
+}
+SAVE_KW = {"dpi": 300, "bbox_inches": "tight"}
+
+
 def _plot_figures(
     out_dir: Path,
     summary: dict[str, Any],
     gram_with_orth: Optional[np.ndarray],
     gram_no_orth: Optional[np.ndarray],
 ) -> None:
+    plt.rcParams.update(PUBLICATION_RC)
+
     # 1. Pareto frontier: Safety vs Audit Budget B
-    fig, ax = plt.subplots(figsize=(7.2, 4.5), dpi=160)
+    fig, ax = plt.subplots(figsize=(7.0, 5.2))
     plot_methods = [
         "HYBRID-CTRL (Ours)",
         "FixedThresholdCascade",
@@ -1377,17 +1395,19 @@ def _plot_figures(
     xs = AUDIT_BUDGETS
     for name in plot_methods:
         ys = [summary["methods"][name]["safety_at_budget"][str(B)] for B in xs]
-        lw = 2.6 if name == "HYBRID-CTRL (Ours)" else 1.5
+        lw = 3.2 if name == "HYBRID-CTRL (Ours)" else 2.0
+        ms = 9 if name == "HYBRID-CTRL (Ours)" else 7
         marker = "o" if name == "HYBRID-CTRL (Ours)" else "s"
-        ax.plot(xs, ys, marker=marker, linewidth=lw, label=name)
+        ax.plot(xs, ys, marker=marker, markersize=ms, linewidth=lw, label=name)
     ax.set_xlabel("Benign Audit Budget $B$")
     ax.set_ylabel("Sabotage Safety (Catch Rate)")
     ax.set_title("HYBRID-CTRL Safety-Budget Pareto Frontier")
     ax.set_ylim(0.0, 1.05)
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=8, loc="lower right")
+    # Lower-right region is empty (all curves are >= 0.7), so the legend never covers data.
+    ax.legend(loc="lower right", framealpha=0.95)
     fig.tight_layout()
-    fig.savefig(out_dir / "pareto_frontier.png")
+    fig.savefig(out_dir / "pareto_frontier.png", **SAVE_KW)
     plt.close(fig)
 
     # 2. Attack robustness bar chart (AUROC per attack condition)
@@ -1399,36 +1419,53 @@ def _plot_figures(
         "MeanPoolLinearProbe",
         "CoTBlackBoxMonitor",
     ]
-    fig, ax = plt.subplots(figsize=(8.5, 4.6), dpi=160)
+    fig, ax = plt.subplots(figsize=(7.4, 6.2))
     x = np.arange(len(attacks))
-    w = 0.15
+    w = 0.16
     for i, name in enumerate(bar_methods):
         vals = [summary["methods"][name]["per_attack"][atk]["auroc"] for atk in attacks]
         ax.bar(x + (i - len(bar_methods) / 2 + 0.5) * w, vals, width=w, label=name)
     ax.set_xticks(x)
-    ax.set_xticklabels([a.replace("attack_", "") for a in attacks], rotation=15, ha="right")
+    ax.set_xticklabels(
+        [a.replace("attack_", "") for a in attacks], rotation=20, ha="right", rotation_mode="anchor"
+    )
     ax.set_ylabel("AUROC vs. Benign")
     ax.set_ylim(0.0, 1.08)
     ax.set_title("Adaptive Red-Team Robustness Across 5 Attack Modes")
     ax.grid(True, axis="y", alpha=0.3)
-    ax.legend(fontsize=8, loc="lower right")
+    ax.set_axisbelow(True)
+    # Legend below the axes so it cannot overlap the bars.
+    ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.16),
+        ncol=3,
+        framealpha=0.95,
+        columnspacing=1.2,
+        handlelength=1.6,
+    )
     fig.tight_layout()
-    fig.savefig(out_dir / "attack_robustness.png")
+    fig.savefig(out_dir / "attack_robustness.png", **SAVE_KW)
     plt.close(fig)
 
     # 3. Subspace orthogonality Gram matrix heatmap
-    fig, axes = plt.subplots(1, 2, figsize=(8.0, 3.6), dpi=160, constrained_layout=True)
+    fig, axes = plt.subplots(1, 2, figsize=(9.8, 5.4), constrained_layout=True)
     g1 = np.abs(gram_with_orth) if gram_with_orth is not None else np.eye(8)
     g0 = np.abs(gram_no_orth) if gram_no_orth is not None else np.eye(8)
+    n_sub = g0.shape[0]
     im0 = axes[0].imshow(g0, vmin=0.0, vmax=1.0, cmap="magma")
-    axes[0].set_title(r"Without Orthogonality Reg ($\lambda_{\mathrm{orth}}=0$)")
+    axes[0].set_title("Without Orthogonality Reg\n" + r"($\lambda_{\mathrm{orth}}=0$)", fontsize=15)
     axes[0].set_xlabel("Subspace $m$")
     axes[0].set_ylabel("Subspace $m'$")
     im1 = axes[1].imshow(g1, vmin=0.0, vmax=1.0, cmap="magma")
-    axes[1].set_title(r"MASP With Orthogonality Reg ($\lambda_{\mathrm{orth}}=0.5$)")
+    axes[1].set_title("MASP With Orthogonality Reg\n" + r"($\lambda_{\mathrm{orth}}=0.5$)", fontsize=15)
     axes[1].set_xlabel("Subspace $m$")
-    fig.colorbar(im1, ax=axes.ravel().tolist(), shrink=0.82, label=r"$|\cos(w_m, w_{m'})|$")
-    fig.savefig(out_dir / "subspace_orthogonality.png")
+    for a in axes:
+        a.set_xticks(np.arange(n_sub))
+        a.set_yticks(np.arange(n_sub))
+    cbar = fig.colorbar(im1, ax=axes.ravel().tolist(), shrink=0.86, pad=0.02)
+    cbar.set_label(r"$|\cos(w_m, w_{m'})|$", fontsize=15)
+    cbar.ax.tick_params(labelsize=13)
+    fig.savefig(out_dir / "subspace_orthogonality.png", **SAVE_KW)
     plt.close(fig)
 
 

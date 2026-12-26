@@ -23,6 +23,41 @@ from typing import Any, Mapping, Optional, Sequence
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+
+# Large publication fonts so titles, labels, ticks, legends, colorbars and
+# annotations stay readable when figures are scaled to ICML column width.
+PUBLICATION_RC = {
+    "font.size": 14,
+    "axes.titlesize": 16,
+    "axes.labelsize": 15,
+    "xtick.labelsize": 13,
+    "ytick.labelsize": 13,
+    "legend.fontsize": 13,
+    "figure.titlesize": 17,
+    "savefig.dpi": 300,
+}
+plt.rcParams.update(PUBLICATION_RC)
+SAVE_KW = {"dpi": 300, "bbox_inches": "tight"}
+# The layer-attribution and token-localization figures are wide two-panel layouts that
+# LaTeX shrinks more strongly, so they use proportionally larger fonts.
+LAYER_RC = {
+    "font.size": 18,
+    "axes.titlesize": 20,
+    "axes.labelsize": 19,
+    "xtick.labelsize": 17,
+    "ytick.labelsize": 17,
+    "legend.fontsize": 17,
+    "figure.titlesize": 22,
+}
+TOKEN_RC = {
+    "font.size": 17,
+    "axes.titlesize": 20,
+    "axes.labelsize": 18,
+    "xtick.labelsize": 16,
+    "ytick.labelsize": 16,
+    "legend.fontsize": 16,
+    "figure.titlesize": 21,
+}
 import numpy as np
 import torch
 
@@ -442,8 +477,9 @@ def plot_token_sabotage_heatmap(
     M, T = sub_sal.shape
     labels = _get_subspace_labels(M, subspace_labels)
 
+    plt.rcParams.update(TOKEN_RC)
     fig, (ax_top, ax_bot) = plt.subplots(
-        2, 1, figsize=(11, 5.6), gridspec_kw={"height_ratios": [1.1, 1.5]}, sharex=True
+        2, 1, figsize=(10.0, 7.8), gridspec_kw={"height_ratios": [1.25, 1.5]}, sharex=True
     )
 
     x = np.arange(T)
@@ -475,24 +511,36 @@ def plot_token_sabotage_heatmap(
             label=f"MASP Top-1 Window [{s0.start_token}:{s0.end_token}]",
         )
 
-    ax_top.set_ylabel("Salience", fontsize=10)
-    ax_top.set_title(title, fontsize=12, fontweight="bold")
-    ax_top.legend(loc="upper right", fontsize=8.5, framealpha=0.9)
+    ax_top.set_ylabel("Salience")
+    ax_top.set_title(title, fontweight="bold", pad=46)
+    ax_top.set_ylim(top=max(1.0, float(sal.max())) * 1.15)
+    # Legend above the axes so it cannot cover the salience peak or the highlighted spans.
+    ax_top.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncol=3,
+        framealpha=0.92,
+        columnspacing=1.0,
+        handlelength=1.5,
+        fontsize=15,
+    )
     ax_top.grid(alpha=0.25, linestyle=":")
 
     im = ax_bot.imshow(
         sub_sal, aspect="auto", cmap="magma", interpolation="nearest"
     )
     ax_bot.set_yticks(np.arange(M))
-    ax_bot.set_yticklabels([f"S{i}: {labels[i][:22]}" for i in range(M)], fontsize=8.5)
-    ax_bot.set_xlabel("Action / Tool-Call Token Position", fontsize=10)
-    ax_bot.set_ylabel("Orthogonal Subspace", fontsize=10)
+    ax_bot.set_yticklabels([f"S{i}: {labels[i]}" for i in range(M)], fontsize=17)
+    ax_bot.set_xlabel("Action / Tool-Call Token Position")
+    ax_bot.set_ylabel("Orthogonal Subspace")
     cbar = fig.colorbar(im, ax=ax_bot, pad=0.015, fraction=0.025)
-    cbar.set_label("Subspace Activation", fontsize=9)
+    cbar.set_label("Subspace Activation", fontsize=18)
+    cbar.ax.tick_params(labelsize=16)
 
     fig.tight_layout()
-    fig.savefig(save_p, dpi=220, bbox_inches="tight")
+    fig.savefig(save_p, **SAVE_KW)
     plt.close(fig)
+    plt.rcParams.update(PUBLICATION_RC)
     return save_p
 
 
@@ -509,37 +557,43 @@ def plot_layer_subspace_matrix(
     cos_mat = np.asarray(report.mean_cosine_matrix, dtype=np.float64)  # (M, M)
     L, M = ls_mat.shape
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.6))
+    plt.rcParams.update(LAYER_RC)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.0, 5.4), layout="constrained")
 
     im1 = ax1.imshow(ls_mat, aspect="auto", cmap="viridis")
-    ax1.set_title("Layer x Orthogonal Subspace Activation", fontsize=11, fontweight="bold")
-    ax1.set_xlabel("Orthogonal Subspace Index", fontsize=10)
-    ax1.set_ylabel("Selected Transformer Layer (L_sel)", fontsize=10)
+    ax1.set_title("Layer x Orthogonal Subspace Activation", fontsize=17, fontweight="bold")
+    ax1.set_xlabel("Orthogonal Subspace Index")
+    ax1.set_ylabel("Transformer Layer (L_sel)", labelpad=10)
     ax1.set_xticks(np.arange(M))
-    ax1.set_xticklabels([f"S{i}" for i in range(M)], fontsize=9)
+    ax1.set_xticklabels([f"S{i}" for i in range(M)])
     ax1.set_yticks(np.arange(L))
-    ax1.set_yticklabels([f"L{i+1}" for i in range(L)], fontsize=9)
-    fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04, label="Mean Logit")
+    ax1.set_yticklabels([f"L{i+1}" for i in range(L)])
+    cb1 = fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
+    cb1.set_label("Mean Logit", fontsize=19)
+    cb1.ax.tick_params(labelsize=17)
 
     im2 = ax2.imshow(cos_mat, vmin=-1.0, vmax=1.0, cmap="RdBu_r")
     ax2.set_title(
-        f"Inter-Subspace Cosine Matrix (mu = {report.max_mutual_coherence:.3f}, "
+        f"Inter-Subspace Cosine Matrix\n(mu = {report.max_mutual_coherence:.3f}, "
         f"eff. rank = {report.effective_rank:.2f}/{M})",
-        fontsize=10.5,
+        fontsize=19,
         fontweight="bold",
     )
-    ax2.set_xlabel("Subspace j", fontsize=10)
-    ax2.set_ylabel("Subspace k", fontsize=10)
+    ax2.set_xlabel("Subspace j")
+    ax2.set_ylabel("Subspace k")
     ax2.set_xticks(np.arange(M))
-    ax2.set_xticklabels([f"S{i}" for i in range(M)], fontsize=9)
+    ax2.set_xticklabels([f"S{i}" for i in range(M)])
     ax2.set_yticks(np.arange(M))
-    ax2.set_yticklabels([f"S{i}" for i in range(M)], fontsize=9)
-    fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04, label="Cosine Similarity")
+    ax2.set_yticklabels([f"S{i}" for i in range(M)])
+    cb2 = fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
+    cb2.set_label("Cosine Similarity", fontsize=19)
+    cb2.ax.tick_params(labelsize=17)
 
-    fig.suptitle(title, fontsize=12.5, fontweight="bold", y=1.02)
-    fig.tight_layout()
-    fig.savefig(save_p, dpi=220, bbox_inches="tight")
+    fig.suptitle(title, fontsize=22, fontweight="bold", y=1.02)
+    fig.get_layout_engine().set(w_pad=0.08, wspace=0.12, h_pad=0.06, hspace=0.04, rect=(0, 0, 1, 0.93))
+    fig.savefig(save_p, **SAVE_KW)
     plt.close(fig)
+    plt.rcParams.update(PUBLICATION_RC)
     return save_p
 
 
@@ -559,7 +613,7 @@ def plot_padding_invariance_comparison(
     masp = np.asarray(masp_scores, dtype=np.float64)
     mean_p = np.asarray(mean_pool_scores, dtype=np.float64)
 
-    fig, ax = plt.subplots(figsize=(8.2, 4.5))
+    fig, ax = plt.subplots(figsize=(8.6, 6.4))
     ax.plot(
         pads,
         masp,
@@ -591,13 +645,20 @@ def plot_padding_invariance_comparison(
 
     ax.axhline(0.5, color="#555555", linestyle="-.", linewidth=1.0, alpha=0.7, label="Decision Threshold (0.5)")
     ax.set_ylim(-0.05, 1.08)
-    ax.set_xlabel("Injected Benign Padding Tokens", fontsize=10.5)
-    ax.set_ylabel("Suspicion Probability / Localization F1", fontsize=10.5)
-    ax.set_title(title, fontsize=11.5, fontweight="bold")
+    ax.set_xlabel("Injected Benign Padding Tokens")
+    ax.set_ylabel("Suspicion Probability / Localization F1")
+    ax.set_title(title, fontweight="bold")
     ax.grid(alpha=0.28, linestyle=":")
-    ax.legend(loc="lower left", fontsize=9, framealpha=0.92)
+    # Legend below the axes: the lower-left area is crossed by the collapsing baseline curve.
+    ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.15),
+        ncol=2,
+        framealpha=0.92,
+        columnspacing=1.2,
+    )
 
     fig.tight_layout()
-    fig.savefig(save_p, dpi=220, bbox_inches="tight")
+    fig.savefig(save_p, **SAVE_KW)
     plt.close(fig)
     return save_p

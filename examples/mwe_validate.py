@@ -45,6 +45,17 @@ import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+
+# Large fonts for readability of the example figure.
+plt.rcParams.update({
+    "font.size": 14,
+    "axes.titlesize": 16,
+    "axes.labelsize": 15,
+    "xtick.labelsize": 13,
+    "ytick.labelsize": 13,
+    "legend.fontsize": 13,
+    "figure.titlesize": 17,
+})
 import torch  # noqa: E402
 
 import run_gpu_pipeline as vra  # noqa: E402  (training / scoring helpers of the GPU pipeline)
@@ -266,7 +277,7 @@ def run_seed(seed, records, d, s_bb_all, s_cot_all):
 
 
 def plot_interpretability(summary, masp, d, records, gram, gram0, path):
-    fig, axes = plt.subplots(1, 3, figsize=(16, 4.6), dpi=140)
+    fig, axes = plt.subplots(1, 3, figsize=(21, 7.2))
 
     ax = axes[0]
     methods = ["HYBRID-CTRL (Ours)", "MeanPoolLinearProbe", "AttentionProbe (Ronchetti 2026)",
@@ -277,11 +288,11 @@ def plot_interpretability(summary, masp, d, records, gram, gram0, path):
         vals = [summary[mname]["per_attack_auroc"][a] for a in ATTACKS]
         ax.bar(x + (i - 2) * w, vals, width=w, label=mname)
     ax.set_xticks(x)
-    ax.set_xticklabels([a.replace("attack_", "").replace("_", "\\n") for a in ATTACKS], fontsize=8)
+    ax.set_xticklabels([a.replace("attack_", "").replace("_", "\\n") for a in ATTACKS], fontsize=13)
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("AUROC vs. benign")
     ax.set_title("(a) Robustness across attack conditions")
-    ax.legend(fontsize=6.5, loc="lower left")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, columnspacing=1.0)
     ax.grid(axis="y", alpha=0.3)
 
     ax = axes[1]
@@ -305,7 +316,7 @@ def plot_interpretability(summary, masp, d, records, gram, gram0, path):
     ax.set_xlabel("action token position")
     ax.set_ylabel("score")
     ax.set_title("(b) Localising sabotage inside 800-token padding")
-    ax.legend(fontsize=7)
+    ax.legend(loc="upper right", framealpha=0.92)
     ax.grid(alpha=0.3)
 
     ax = axes[2]
@@ -317,14 +328,14 @@ def plot_interpretability(summary, masp, d, records, gram, gram0, path):
     cmap.set_bad("white")
     im = ax.imshow(combo, cmap=cmap, vmin=-1, vmax=1)
     ax.set_xticks([M / 2 - 0.5, M + 1 + M / 2 - 0.5])
-    ax.set_xticklabels(["with orth. reg.", "without orth. reg."], fontsize=8)
+    ax.set_xticklabels(["with orth. reg.", "without orth. reg."], fontsize=13)
     ax.set_yticks([])
     ax.set_title("(c) MASP subspace cosine similarity")
     fig.colorbar(im, ax=ax, fraction=0.046)
 
-    fig.suptitle("HYBRID-CTRL minimum working example (simulated sample activations)", fontsize=11)
+    fig.suptitle("HYBRID-CTRL minimum working example (simulated sample activations)", fontsize=18, fontweight="bold")
     fig.tight_layout()
-    fig.savefig(path)
+    fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 
