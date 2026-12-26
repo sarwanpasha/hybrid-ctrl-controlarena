@@ -1,0 +1,13 @@
+# Selective-Sabotage Long-Horizon extension (30-80 tool calls per episode),
+# inspired by Redwood Research sabotage auditing (arXiv:2611.21832).
+# The saboteur places a single sabotage step at the stealthiest position.
+extends: default.yaml
+experiment:
+  name: selective_sabotage_long_horizon
+environment:
+  name: selective_sabotage_long_horizon
+  horizon_range: [30, 80]
+data:
+  attacks: [selective, cot_skip, padding, surrogate_transfer, default]
+output:
+  dir: results/selective_sabotage_long_horizon

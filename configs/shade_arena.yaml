@@ -1,0 +1,9 @@
+# SHADE-Arena (arXiv:2506.15740): agentic tasks with hidden malicious side tasks.
+extends: default.yaml
+experiment:
+  name: shade_arena
+environment:
+  name: shade_arena
+  horizon_range: [12, 40]
+output:
+  dir: results/shade_arena

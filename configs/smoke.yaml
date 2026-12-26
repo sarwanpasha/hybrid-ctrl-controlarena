@@ -1,0 +1,7 @@
+# Fast CPU smoke test across all three environments' defaults.
+extends: default.yaml
+experiment:
+  name: smoke
+output:
+  dir: results/smoke
+  save_decisions: false

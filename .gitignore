@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+build/
+dist/
+.eggs/
+
+# Environments
+.venv/
+venv/
+env/
+.env
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Experiment outputs (regenerable)
+results/
+outputs/
+logs/
+*.log
+
+# Model artifacts / activation caches (store on HF or scratch, not git)
+checkpoints/
+activations/
+*.safetensors
+*.pt
+*.bin
+wandb/
+
+# Inspect AI eval logs
+logs/evals/
+*.eval
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Local run outputs and caches
+runs/
+hf_cache/
+examples/mwe_output/

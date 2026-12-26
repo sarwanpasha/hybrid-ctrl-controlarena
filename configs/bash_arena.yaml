@@ -1,0 +1,9 @@
+# BashArena (arXiv:2512.15688): 637 privileged Linux system-administration tasks.
+extends: default.yaml
+experiment:
+  name: bash_arena
+environment:
+  name: bash_arena
+  horizon_range: [10, 35]
+output:
+  dir: results/bash_arena

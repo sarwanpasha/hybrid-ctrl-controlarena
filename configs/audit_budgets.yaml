@@ -1,0 +1,6 @@
+# Canonical audit-budget sweep: B in {0.5%, 1%, 2%, 5%}.
+audit_budgets:
+  - 0.005   # 0.5%
+  - 0.01    # 1%
+  - 0.02    # 2%
+  - 0.05    # 5%

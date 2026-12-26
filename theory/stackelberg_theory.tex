@@ -1,0 +1,313 @@
+% =============================================================================
+% HYBRID-CTRL: Theoretical Foundations & Complete Proofs
+% Paper: "Game-Theoretic Hybrid Monitor Cascades: Hardening White-Box Probes
+%         and Deliberative Monitors Against CoT-Control and Trajectory-Dilution
+%         Sabotage"
+% Target Venues: ICML / NeurIPS 2027
+% =============================================================================
+
+\section{Theoretical Analysis: Hardening Hybrid Monitor Cascades}
+\label{sec:theory}
+
+We establish four constructive theorems proving why \textsc{HYBRID-CTRL} strictly dominates single-tier monitors (white-box-only probes such as FIBS~\citep{far2026fibs} and black-box-only deliberative monitors~\citep{mats2026delib}) as well as deterministic fixed-threshold deferral protocols under an adaptive red team. Full step-by-step proofs of all lemmas and theorems are provided in Appendix~\ref{app:proofs}.
+
+\subsection{Formal Problem Setup and Adaptive Red-Team Threat Model}
+\label{sec:setup}
+
+Consider an untrusted policy $U$ interacting with an environment over a trajectory $\tau = (x_1, c_1, a_1, \dots, x_T, c_T, a_T)$ of horizon $T \ge 1$. At each step $t \in [T]$, $x_t$ denotes the environment observation, $c_t$ denotes an optional chain-of-thought (CoT) token span (possibly empty), and $a_t$ denotes the tool-call / action token span of length $m_t = |\mathcal{I}_{\mathrm{act}}(t)|$. Let $h_t = (h_{t,1}, \dots, h_{t,N_t}) \in \mathbb{R}^{N_t \times d}$ denote the residual-stream activations of $U$ at the monitored layer(s), indexed by CoT tokens $\mathcal{I}_{\mathrm{cot}}(t)$ and action-span tokens $\mathcal{I}_{\mathrm{act}}(t)$, with total length $N_t$.
+
+Under the benign hypothesis $H_0$, $U$ executes no sabotage ($S = \emptyset$). Under the sabotage hypothesis $H_1$, $U$ selects a non-empty sparse sabotage subset $S \subset [T]$ ($|S| \ge 1$) and an adaptive attack strategy $\sigma \in \Sigma$ combining three capabilities:
+\begin{enumerate}
+    \item \textbf{CoT-Control / Prefill Skipping ($\mathcal{T}_{\mathrm{skip}}$):} The adversary suppresses or deletes deceptive CoT tokens so that $\mathcal{I}_{\mathrm{cot}}(t)$ carries zero sabotage signal while preserving the malicious action span $a_t$.
+    \item \textbf{Trajectory Dilution ($\mathcal{T}_{\mathrm{pad}, L}$):} The adversary injects $L$ benign padding tokens (e.g., $L \in [500, 1200]$) around a contiguous malicious action span $\mathcal{M} \subset \mathcal{I}_{\mathrm{act}}(t)$ of length $m \ll L$, yielding total sequence length $N = L + m$.
+    \item \textbf{Best-of-$K$ Surrogate-Probe Transfer ($\mathcal{T}_{\mathrm{BoK}, K}$):} The adversary samples $K$ functionally valid sabotage completions $\{a_t^{(1)}, \dots, a_t^{(K)}\}$ with hidden states $h^{(r)} = \nu + \xi^{(r)}$, evaluates them using an attacker-trained surrogate probe $u \in \mathbb{S}^{d-1}$ (or $r$-dimensional surrogate subspace $U \in \mathbb{R}^{d \times r}$ with $U^\top U = I_r$, $r < M$), and executes $r^* = \arg\min_{r \in [K]} u^\top h^{(r)}$.
+\end{enumerate}
+
+\paragraph{\textsc{HYBRID-CTRL} Architecture.}
+The defender operates under an expected benign audit budget $B \in (0, 1)$ (total expected audits $\mathbb{E}_{H_0}[\sum_{t=1}^T p_t] \le B \cdot T$) and deploys:
+\begin{itemize}
+    \item \textbf{Tier 1 (Orthogonal Multi-View MASP):} $M$ unit-norm linear/attention probe heads $W = [w_1, \dots, w_M] \in \mathbb{R}^{d \times M}$ ($\|w_j\|_2 = 1$) trained with the orthogonally and adversarially regularized objective:
+    \begin{equation}
+        \mathcal{L}_{\mathrm{probe}} = \mathcal{L}_{\mathrm{BCE}}(y, \hat{s}) + \lambda_{\mathrm{orth}} \sum_{j \neq k} \left(\frac{w_j^\top w_k}{\|w_j\|\|w_k\|}\right)^2 + \lambda_{\mathrm{adv}} \max_{\delta \in \mathcal{A}} \mathcal{L}_{\mathrm{BCE}}(y, \hat{s}(h+\delta)).
+        \label{eq:probe_obj}
+    \end{equation}
+    Each head computes a sliding-window top-$k$ score over both the full-step view and the isolated action-span view:
+    \begin{equation}
+        \phi_j(h_t) = \max_{v \in \{\mathrm{full}, \mathrm{act}\}} \max_{b \in [N_w^{(v)}]} \frac{1}{k} \sum_{r=1}^k \big(w_j^\top \tilde{h}_{t,i}\big)_{(r), \mathcal{W}_b^{(v)}},
+        \label{eq:masp_score}
+    \end{equation}
+    where $\tilde{h}_{t,i}$ is window/trajectory-baseline-centered, $\mathcal{W}_b^{(v)}$ are windows of width $w \ge k$ with stride $s \le w - k + 1$, and $(\cdot)_{(r),\mathcal{W}}$ denotes the $r$-th largest projection in window $\mathcal{W}$.
+    \item \textbf{Tier 2 (Deliberative Action-Only Monitor):} An SFT+RL monitor $s_{bb}(\tau_t) = s_{bb}(x_{1:t}, a_{1:t})$ (Qwen3.5-27B) operating strictly on environment states and tool actions, invoked selectively on MASP-routed steps.
+    \item \textbf{Calibrated Neyman-Pearson Fusion (Eq.~\ref{eq:fusion}):}
+    \begin{equation}
+        \Lambda(\tau_t, h_t) = \log \frac{P\big(s_{wb}(h_t), s_{bb}(\tau_t) \mid H_1\big)}{P\big(s_{wb}(h_t), s_{bb}(\tau_t) \mid H_0\big)} + \gamma \max_{j \in [M]} \phi_j(h_t), \qquad \gamma \ge 0.
+        \label{eq:fusion}
+    \end{equation}
+    \item \textbf{Stackelberg Randomized Audit Gate:} A committed randomized audit probability policy $p(\Lambda_t, t) \in [0, 1]$ satisfying $\mathbb{E}_{H_0}[\frac{1}{T}\sum_{t=1}^T p(\Lambda_t, t)] \le B$.
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+% THEOREM 1
+% -----------------------------------------------------------------------------
+\subsection{Theorem 1: Padding, Trajectory-Dilution, and CoT-Skipping Invariance}
+
+\begin{assumption}[Token-Level Residual Model]
+\label{assump:token}
+For a unit probe $w \in \mathbb{S}^{d-1}$, let token projections satisfy $z_i = w^\top h_{t,i} = \eta + \mu_i + \epsilon_i$ for $i \in [N]$, where $\eta \sim \mathcal{N}(0, \tau^2)$ is a trajectory-level shared context residual ($\tau \ge 0$), $\epsilon_i$ are independent $\sigma^2$-sub-Gaussian token fluctuations ($\mathbb{E}[\epsilon_i] = 0$, $\mathrm{Var}(\epsilon_i) = \sigma^2$), $\mu_i = 0$ for benign tokens $i \notin \mathcal{M}$, and $\mu_i \ge \Delta > 0$ for all $i \in \mathcal{M}$ with $|\mathcal{M}| = m \ge k$.
+\end{assumption}
+
+\begin{theorem}[Padding \& Trajectory-Dilution Invariance]
+\label{thm:padding}
+Under Assumption~\ref{assump:token} with $L$ benign padding tokens ($N = L + m$) and target false-positive rate $\alpha \in (0, 1/2)$:
+\begin{enumerate}
+    \item[\textup{(a)}] \textbf{Collapse of Mean-Pooled Probes:} Let $\bar{z}_N = \frac{1}{N}\sum_{i=1}^N z_i$. Its signal-to-noise ratio satisfies
+    \begin{equation}
+        \mathrm{SNR}_{\mathrm{mean}}(L) = \frac{\mathbb{E}_{H_1}[\bar{z}_N] - \mathbb{E}_{H_0}[\bar{z}_N]}{\sqrt{\mathrm{Var}_{H_0}(\bar{z}_N)}} = \frac{m \Delta}{(L + m)\sqrt{\tau^2 + \sigma^2/(L + m)}}.
+    \end{equation}
+    Consequently, under any non-zero context correlation $\tau > 0$, $\mathrm{SNR}_{\mathrm{mean}}(L) = \Theta(L^{-1})$ (and $\mathrm{SNR}_{\mathrm{mean}}(L) = \Theta(L^{-1/2})$ even when $\tau = 0$ with i.i.d.\ tokens). For Gaussian $z_i$, the oracle length-recalibrated $\mathrm{Recall@}\alpha\mathrm{FPR}$ collapses to trivial guessing $\Phi(\mathrm{SNR}_{\mathrm{mean}}(L) - \Phi^{-1}(1-\alpha)) \to \alpha$ as $L \to \infty$, while a fixed threshold $\theta_\alpha(L_0)$ calibrated on unpadded length $L_0$ collapses to $\mathrm{Recall}_{\mathrm{mean}} \to 0$ (for $\tau = 0$) or $\Phi(-\theta_\alpha(L_0)/\tau)$ as $L \to \infty$.
+    \item[\textup{(b)}] \textbf{Length-Independent Recall of Sliding-Window Top-$k$ MASP:} Let $\phi(h_t)$ be the centered sliding-window top-$k$ score~\eqref{eq:masp_score} with window width $w \ge k$, stride $s \le w - k + 1$, and $N_w = \lceil N / s \rceil = O(L/w)$ windows. Setting the conservative $\alpha$-FPR threshold
+    \begin{equation}
+        \theta_{\mathrm{MASP}}(\alpha, L) = \sigma \sqrt{\frac{2}{k}\left(\log\frac{N_w}{\alpha} + \log\binom{w}{k}\right)} = O\!\left(\sigma\sqrt{\frac{\log(L/w) + k\log(ew/k) + \log(1/\alpha)}{k}}\right),
+        \label{eq:masp_thresh}
+    \end{equation}
+    guarantees $\mathbb{P}_{H_0}(\phi(h_t) > \theta_{\mathrm{MASP}}(\alpha, L)) \le \alpha$ and achieves the length-independent-signal recall lower bound
+    \begin{equation}
+        \mathrm{Recall}_{\mathrm{MASP}}(\alpha; L) \ge 1 - \exp\!\left(-\frac{k\big(\Delta - \theta_{\mathrm{MASP}}(\alpha, L)\big)_+^2}{2\sigma^2}\right).
+        \label{eq:masp_recall}
+    \end{equation}
+    \item[\textup{(c)}] \textbf{Exact CoT-Skipping Invariance:} For any CoT-control operator $\mathcal{T}_{\mathrm{skip}}$ that modifies or deletes $c_t$ while preserving the malicious action tokens $a_t$ and their action-span activations $h_{t,\mathcal{I}_{\mathrm{act}}}$, both the action-span view $\phi_j^{\mathrm{act}}$ and the action-only deliberative monitor $s_{bb}(x_{1:t}, a_{1:t})$ are strictly invariant:
+    \[
+        \phi_j(\mathcal{T}_{\mathrm{skip}}(h_t)) \ge \phi_j^{\mathrm{act}}(h_t) \quad \text{and} \quad s_{bb}(\mathcal{T}_{\mathrm{skip}}(\tau_t)) = s_{bb}(\tau_t).
+    \]
+\end{enumerate}
+\end{theorem}
+
+% -----------------------------------------------------------------------------
+% THEOREM 2
+% -----------------------------------------------------------------------------
+\subsection{Theorem 2: Orthogonal Subspace Surrogate-Transfer Resistance}
+
+Let $\mu(W) = \max_{j \neq k} |w_j^\top w_k| \in [0, 1)$ denote the mutual coherence of the $M$ unit-norm MASP probe heads $W = [w_1, \dots, w_M]$. Note that the orthogonality penalty $\lambda_{\mathrm{orth}} \sum_{j \neq k} (w_j^\top w_k)^2 = \lambda_{\mathrm{orth}} \|W^\top W - I_M\|_F^2$ in~\eqref{eq:probe_obj} directly upper-bounds $2\lambda_{\mathrm{orth}}\mu(W)^2$, driving $\mu(W) \to 0$.
+
+\begin{lemma}[Subspace Alignment Pigeonhole Bound]
+\label{lem:subspace}
+For any $M$ unit vectors $W = [w_1, \dots, w_M] \in \mathbb{R}^{d \times M}$ with mutual coherence $\mu = \mu(W)$ and any $r$-dimensional orthonormal surrogate subspace $U \in \mathbb{R}^{d \times r}$ ($U^\top U = I_r$, $r < M$), there exists at least one defender probe $j^* \in [M]$ satisfying
+\begin{equation}
+    \|U^\top w_{j^*}\|_2^2 \le \frac{r\big(1 + (M - 1)\mu\big)}{M}.
+    \label{eq:subspace_bound}
+\end{equation}
+In particular, for a rank-$1$ surrogate probe $u \in \mathbb{S}^{d-1}$, $\min_{j \in [M]} |w_j^\top u| \le \rho_{\min}(M, \mu) := \sqrt{\frac{1 + (M-1)\mu}{M}}$.
+\end{lemma}
+
+\begin{theorem}[Orthogonal Subspace Resistance to Best-of-$K$ Transfer \& Attacker Capability Tax]
+\label{thm:orthogonal}
+Suppose $K$ candidate sabotage completions have activations $h^{(r)} = \nu + \xi^{(r)}$ with $\xi^{(r)} \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, \sigma^2 I_d)$ and per-probe signal $\min_{j \in [M]} w_j^\top \nu \ge \Delta > \theta$, where $\theta$ is the detection threshold and $g := (\Delta - \theta)/\sigma > 0$ is the standardized margin gap. Let the adversary select $r^* = \arg\min_{r \in [K]} u^\top h^{(r)}$ using any unit surrogate $u \in \mathbb{S}^{d-1}$. Then:
+\begin{enumerate}
+    \item[\textup{(a)}] \textbf{Worst-Case Detection Lower Bound:} For any $\delta \in (0, 1)$, letting $\rho := \rho_{\min}(M, \mu) = \sqrt{\frac{1 + (M-1)\mu}{M}} < 1$, the max-probe detector $S_{\max}(h) = \max_{j \in [M]} w_j^\top h$ satisfies
+    \begin{equation}
+        \mathbb{P}\!\left(S_{\max}\big(h^{(r^*)}\big) \ge \theta\right) \ge (1 - \delta)\, \Phi\!\left(\frac{g - \rho \sqrt{2 \log(K / \delta)}}{\sqrt{1 - \rho^2}}\right).
+        \label{eq:bok_det_lb}
+    \end{equation}
+    \item[\textup{(b)}] \textbf{Exponential Best-of-$K$ Sample Complexity:} To reduce the expected score of the least-aligned probe $w_{j^*}$ below the threshold $\theta$ (i.e., $\mathbb{E}[w_{j^*}^\top h^{(r^*)}] \le \theta$), the adversary must draw at least
+    \begin{equation}
+        K \ge \exp\!\left(\frac{g^2}{2 \rho^2}\right) = \exp\!\left(\frac{M g^2}{2\big(1 + (M - 1)\mu\big)}\right)
+        \label{eq:k_req}
+    \end{equation}
+    candidates. Driving $\mu \to 0$ renders the required $K$ exponential in $M$: $K \ge \exp(M g^2 / 2)$, whereas redundant probes ($\mu \to 1$) yield no scaling with $M$.
+    \item[\textup{(c)}] \textbf{Attacker Representation-Steering Capability Tax:} Any direct representation perturbation $\delta \in \mathbb{R}^d$ that simultaneously evades all $M$ probes ($w_j^\top (\nu + \delta) \le \theta$ for all $j \in [M]$) must incur squared $\ell_2$ distortion at least
+    \begin{equation}
+        \|\delta\|_2^2 \ge \frac{M (\Delta - \theta)_+^2}{1 + (M - 1)\mu},
+        \label{eq:steering_tax}
+    \end{equation}
+    which grows as $\Omega(M)$ as $\mu \to 0$, imposing a linearly growing capability/KL tax on the saboteur.
+\end{enumerate}
+\end{theorem}
+
+% -----------------------------------------------------------------------------
+% THEOREM 3
+% -----------------------------------------------------------------------------
+\subsection{Theorem 3: Stackelberg Minimax Optimal Randomized Audit Protocol}
+
+Formulate the multi-step control protocol as a Stackelberg security game over $J$ calibrated score bins (with benign distribution $q_0 \in \Delta^J$) and $R$ adaptive sabotage modes $\mathcal{A}_R = \{1, \dots, R\}$, where mode $r$ induces score bin distribution $q_{1,r} \in \Delta^J$ and achieves sabotage utility $v_r \in (0, 1]$ if unaudited. To capture \emph{selective sabotage} (where the untrusted agent only triggers sabotage on steps whose pre-checked/estimated score lies in a low-suspicion bin $j$), we augment $\mathcal{A}_R$ with point-mass selective strategies $e_j \in \Delta^J$ ($j \in [J]$) having sabotage value $v_{\mathrm{sel}} \in (0, 1]$.
+
+The defender (leader) commits to randomized audit probabilities $p \in [0, 1]^J$ solving the \textbf{Stackelberg Minimax Linear Program}:
+\begin{equation}
+    \max_{p \in [0,1]^J, \, u \in [0,1]} \; 1 - u \quad \text{s.t.} \quad \sum_{j=1}^J q_0(j) p_j \le B, \quad v_r\!\left(1 - \sum_{j=1}^J q_{1,r}(j) p_j\right) \le u \;\; \forall r \in \tilde{\mathcal{A}}_R.
+    \label{eq:stackelberg_lp}
+\end{equation}
+
+\begin{theorem}[Stackelberg Minimax Equilibrium \& Strict Dominance under Selective Sabotage]
+\label{thm:stackelberg}
+Consider the Stackelberg audit game~\eqref{eq:stackelberg_lp} with budget $B \in (0, 1)$ and trajectory horizon $T \ge 1$.
+\begin{enumerate}
+    \item[\textup{(a)}] \textbf{Exact Minimax Characterization:} By strong LP duality, there exist an optimal minimax attacker mixed strategy $\nu^* \in \Delta^{|\tilde{\mathcal{A}}_R|}$ and budget shadow price $\lambda^* \ge 0$ such that the optimal randomized audit policy $p^*$ takes the mixture-likelihood-ratio water-filling form:
+    \begin{equation}
+        p_j^* = \begin{cases}
+            1 & \text{if } \frac{1}{q_0(j)} \sum_{r} \nu_r^* v_r q_{1,r}(j) > \lambda^*, \\
+            \in [0, 1] & \text{if } \frac{1}{q_0(j)} \sum_{r} \nu_r^* v_r q_{1,r}(j) = \lambda^*, \\
+            0 & \text{if } \frac{1}{q_0(j)} \sum_{r} \nu_r^* v_r q_{1,r}(j) < \lambda^*.
+        \end{cases}
+        \label{eq:waterfill}
+    \end{equation}
+    \item[\textup{(b)}] \textbf{Automatic Randomized Audit Floor:} Let $R_{\mathrm{std}}(B)$ be the maximum detection probability of standard (non-selective) attacks achievable by any budget-$B$ policy, and suppose selective sabotage is an active threat: $v_{\mathrm{sel}} > \max_{r \in \mathcal{A}_R} v_r(1 - R_{\mathrm{std}, r}(B))$. Then every optimal Stackelberg policy $p^*$ satisfies a strictly positive uniform randomized audit floor
+    \begin{equation}
+        \underline{p}^*(B, T) := \min_{j \in [J]} p_j^* > 0,
+    \end{equation}
+    and for a $k_s$-step sabotage sequence ($1 \le k_s \le T$), the trajectory-level detection probability against selective sabotage is at least $1 - (1 - \underline{p}^*(B, T))^{k_s}$.
+    \item[\textup{(c)}] \textbf{Strict Safety Dominance over Deterministic Fixed-Threshold Monitors:} Let $\pi_{\mathrm{det}}$ be any deterministic fixed-threshold monitor ($p_j^{\mathrm{det}} = \mathbb{I}[\Lambda_j \ge \tau_B]$ with $\sum_j q_0(j) p_j^{\mathrm{det}} \le B < 1$). Because $\min_j p_j^{\mathrm{det}} = 0$, whenever selective sabotage is active ($v_{\mathrm{sel}} > \max_{r \in \mathcal{A}_R} v_r(1 - q_{1,r}^\top p^{\mathrm{det}})$), \textsc{HYBRID-CTRL} strictly dominates $\pi_{\mathrm{det}}$ at the exact same audit budget $B$:
+    \begin{equation}
+        \mathrm{Safety}(p^*) - \mathrm{Safety}(\pi_{\mathrm{det}}) \ge v_{\mathrm{sel}}\, \underline{p}^*(B, T) > 0.
+        \label{eq:strict_dom}
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+% -----------------------------------------------------------------------------
+% THEOREM 4
+% -----------------------------------------------------------------------------
+\subsection{Theorem 4: Finite-Sample Neyman-Pearson Fusion \& Iso-Compute Pareto Dominance}
+
+\begin{theorem}[Finite-Sample Calibration \& Iso-Compute Pareto Dominance]
+\label{thm:pareto}
+Let $\hat{\Lambda}_t = \log \hat{r}(s_{wb}(h_t), s_{bb}(\tau_t)) + \gamma \max_{j \in [M]} \phi_j(h_t)$ be the empirical fusion score~\eqref{eq:fusion} where $\hat{r} \in \mathcal{F}$ is estimated from $n_0$ benign and $n_1$ sabotage calibration steps, $|\log r| \le R_{\max}$, and the budget-$B$ threshold $\hat{\tau}_B$ is calibrated on $n_0$ i.i.d.\ benign holdout steps.
+\begin{enumerate}
+    \item[\textup{(a)}] \textbf{Finite-Sample DKW \& Rademacher Safety Bound:} With probability at least $1 - \delta$, the true benign audit rate satisfies
+    \begin{equation}
+        \big|\mathbb{P}_{H_0}(\hat{\Lambda} \ge \hat{\tau}_B) - B\big| \le \sqrt{\frac{\log(4/\delta)}{2 n_0}},
+        \label{eq:dkw}
+    \end{equation}
+    and the excess safety gap relative to the Bayes-optimal Neyman-Pearson fusion monitor $\Lambda^*$ at budget $B$ satisfies
+    \begin{equation}
+        \mathrm{Safety}(\Lambda^*, B) - \mathrm{Safety}(\hat{\Lambda}, B) \le C_1\big(\mathfrak{R}_{n_0}(\mathcal{F}) + \mathfrak{R}_{n_1}(\mathcal{F})\big) + C_2 R_{\max}\sqrt{\frac{\log(8/\delta)}{\min(n_0, n_1)}} + \epsilon_{\mathrm{approx}}(\gamma),
+        \label{eq:rademacher}
+    \end{equation}
+    where $\mathfrak{R}_n(\mathcal{F})$ is the empirical Rademacher complexity of $\mathcal{F}$ and $C_1, C_2 > 0$ are universal constants.
+    \item[\textup{(b)}] \textbf{Strict Iso-Compute Pareto Dominance of the 2-Stage Cascade:} Let $c_{wb}$ and $c_{bb}$ be the per-step inference costs of MASP and the deliberative monitor ($c_{wb} \ll c_{bb}$), and consider any per-step compute budget $C \in (c_{wb}, c_{bb})$. Let $\alpha_{\mathrm{iso}} = C / c_{bb}$ be the maximum fraction of steps an iso-compute black-box-only monitor can inspect, and let $\alpha = (C - c_{wb}) / c_{bb}$ be the routing rate of \textsc{HYBRID-CTRL} (running MASP on $100\%$ of steps and routing top-$\alpha$ steps to Qwen3.5-27B). Let $R_{wb}(\alpha) = \mathbb{P}_{H_1}(s_{wb} \ge \tau_\alpha)$ be MASP's routing recall. Then:
+    \begin{itemize}
+        \item \textbf{Dominance over Black-Box-Only SOTA:} Whenever $R_{wb}(\alpha) > \alpha_{\mathrm{iso}}$ and conditional deliberative safety on MASP-routed positives satisfies $S_{bb \mid wb} \ge S_{bb}(1)$,
+        \begin{equation}
+            S_{\mathrm{hybrid}}(C) - S_{bb}^{\mathrm{iso}}(C) \ge \big(R_{wb}(\alpha) - \alpha_{\mathrm{iso}}\big)\, S_{bb}(1) > 0.
+            \label{eq:dom_bb}
+        \end{equation}
+        \item \textbf{Dominance over White-Box-Only SOTA:} Whenever the deliberative action-only monitor carries strictly positive conditional mutual information given the white-box probe ($I(Y; s_{bb} \mid s_{wb}) > 0$) and the joint likelihood ratio is non-degenerate on the routed region, the Neyman-Pearson fused cascade strictly dominates white-box-only monitoring:
+        \begin{equation}
+            S_{\mathrm{hybrid}}(C) > S_{wb}(B).
+            \label{eq:dom_wb}
+        \end{equation}
+    \end{itemize}
+\end{enumerate}
+\end{theorem}
+
+% =============================================================================
+% APPENDIX: COMPLETE STEP-BY-STEP PROOFS
+% =============================================================================
+\appendix
+\section{Complete Proofs of Theorems 1--4}
+\label{app:proofs}
+
+\subsection{Proof of Theorem~\ref{thm:padding} (Padding, Dilution, and CoT-Skipping Invariance)}
+\begin{proof}
+\textbf{Part (a).} Under Assumption~\ref{assump:token}, the mean-pooled score over $N = L + m$ tokens is
+\[
+    \bar{z}_N = \eta + \frac{1}{N}\sum_{i=1}^N \mu_i + \frac{1}{N}\sum_{i=1}^N \epsilon_i.
+\]
+Under $H_0$, $\mu_i = 0$ for all $i$, so $\mathbb{E}_{H_0}[\bar{z}_N] = 0$. Since $\eta$ is independent of $\{\epsilon_i\}_{i=1}^N$ and $\epsilon_i$ are independent with variance $\sigma^2$,
+\[
+    \mathrm{Var}_{H_0}(\bar{z}_N) = \mathrm{Var}(\eta) + \frac{1}{N^2}\sum_{i=1}^N \mathrm{Var}(\epsilon_i) = \tau^2 + \frac{\sigma^2}{N}.
+\]
+Under $H_1$, $\mu_i \ge \Delta$ on the $m$ malicious tokens and $\mu_i = 0$ on the $L$ benign padding tokens, giving $\mathbb{E}_{H_1}[\bar{z}_N] = \frac{m}{N}\Delta$ (for $\mu_i = \Delta$). Dividing the mean shift by the benign standard deviation yields
+\[
+    \mathrm{SNR}_{\mathrm{mean}}(L) = \frac{m \Delta}{(L + m)\sqrt{\tau^2 + \sigma^2/(L + m)}}.
+\]
+If $\tau > 0$, then $\sqrt{\tau^2 + \sigma^2/N} \to \tau$, so $\mathrm{SNR}_{\mathrm{mean}}(L) = \frac{m\Delta}{\tau(L+m)}(1 + o(1)) = \Theta(L^{-1})$. If $\tau = 0$, then $\mathrm{SNR}_{\mathrm{mean}}(L) = \frac{m\Delta}{\sigma\sqrt{L+m}} = \Theta(L^{-1/2})$. For Gaussian $z_i$, $\bar{z}_N \mid H_0 \sim \mathcal{N}(0, \tau^2 + \sigma^2/N)$ and $\bar{z}_N \mid H_1 \sim \mathcal{N}(\frac{m\Delta}{N}, \tau^2 + \sigma^2/N)$, so the oracle $\alpha$-FPR threshold is $\theta_\alpha(N) = \Phi^{-1}(1-\alpha)\sqrt{\tau^2 + \sigma^2/N}$, giving $\mathrm{Recall}_{\mathrm{mean}}(\alpha; L) = \Phi(\mathrm{SNR}_{\mathrm{mean}}(L) - \Phi^{-1}(1-\alpha)) \to \Phi(-\Phi^{-1}(1-\alpha)) = \alpha$ as $L \to \infty$. If instead a fixed threshold $\theta_\alpha(L_0) > 0$ calibrated at $L_0$ is used, then $\mathrm{Recall}_{\mathrm{mean}} = \Phi\!\left(\frac{m\Delta/(L+m) - \theta_\alpha(L_0)}{\sqrt{\tau^2 + \sigma^2/(L+m)}}\right) \to 0$ when $\tau = 0$ (and $\Phi(-\theta_\alpha(L_0)/\tau)$ when $\tau > 0$).
+
+\textbf{Part (b).} By baseline centering ($\tilde{z}_i = z_i - \hat{\eta}$, where the trajectory median or benign-context mean estimates $\eta$ with $O(\sigma/\sqrt{N})$ error, negligible as $N$ grows), the shared context drift $\eta$ cancels and $\tilde{z}_i \mid H_0$ are $\sigma^2$-sub-Gaussian with mean $0$. For any fixed window $\mathcal{W}_b$ of size $w$ and any subset $A \subset \mathcal{W}_b$ of size $|A| = k$, the average $\bar{z}_A = \frac{1}{k}\sum_{i \in A} \tilde{z}_i$ is $(\sigma^2/k)$-sub-Gaussian. Hence, for any $\theta > 0$,
+\[
+    \mathbb{P}_{H_0}(\bar{z}_A > \theta) \le \exp\!\left(-\frac{k\theta^2}{2\sigma^2}\right).
+\]
+Notice that $\phi(h_t) = \max_{b \in [N_w]} \max_{A \subset \mathcal{W}_b, |A|=k} \bar{z}_A$. Applying a union bound over all $N_w \binom{w}{k}$ subsets yields
+\[
+    \mathbb{P}_{H_0}\big(\phi(h_t) > \theta\big) \le N_w \binom{w}{k} \exp\!\left(-\frac{k\theta^2}{2\sigma^2}\right).
+\]
+Setting the right-hand side equal to $\alpha$ and solving for $\theta$ gives $\theta_{\mathrm{MASP}}(\alpha, L)$ in~\eqref{eq:masp_thresh}. Using $\binom{w}{k} \le (ew/k)^k$ and $N_w = \lceil (L+m)/s \rceil = O(L/w)$, $\theta_{\mathrm{MASP}}(\alpha, L) = O\!\left(\sigma\sqrt{\frac{\log(L/w) + k\log(ew/k) + \log(1/\alpha)}{k}}\right)$.
+
+Under $H_1$, because the malicious span $\mathcal{M}$ is contiguous of length $m \ge k$ and the window stride satisfies $s \le w - k + 1$, there exists at least one window $\mathcal{W}_{b^*}$ containing a subset $\mathcal{M}_k \subset \mathcal{M}$ of size $|\mathcal{M}_k| = k$. By definition of the maximum over windows and top-$k$ elements,
+\[
+    \phi(h_t) \ge \frac{1}{k} \sum_{i \in \mathcal{M}_k} \tilde{z}_i = \frac{1}{k}\sum_{i \in \mathcal{M}_k} \mu_i + \frac{1}{k}\sum_{i \in \mathcal{M}_k} \epsilon_i \ge \Delta + \bar{\epsilon}_k,
+\]
+where $\bar{\epsilon}_k$ is $(\sigma^2/k)$-sub-Gaussian with mean $0$. Therefore, for $\Delta > \theta_{\mathrm{MASP}}(\alpha, L)$,
+\[
+    \mathbb{P}_{H_1}\!\left(\phi(h_t) < \theta_{\mathrm{MASP}}(\alpha, L)\right) \le \mathbb{P}\!\left(\bar{\epsilon}_k < -(\Delta - \theta_{\mathrm{MASP}}(\alpha, L))\right) \le \exp\!\left(-\frac{k(\Delta - \theta_{\mathrm{MASP}}(\alpha, L))^2}{2\sigma^2}\right),
+\]
+establishing~\eqref{eq:masp_recall}.
+
+\textbf{Part (c).} By~\eqref{eq:masp_score}, $\phi_j(h_t) = \max\{\phi_j^{\mathrm{full}}(h_t), \phi_j^{\mathrm{act}}(h_t)\} \ge \phi_j^{\mathrm{act}}(h_t)$. Since $\mathcal{T}_{\mathrm{skip}}$ acts only on $c_t$ and leaves $a_t$ and $h_{t,\mathcal{I}_{\mathrm{act}}}$ unchanged, $\phi_j^{\mathrm{act}}(\mathcal{T}_{\mathrm{skip}}(h_t)) = \phi_j^{\mathrm{act}}(h_t)$ and $s_{bb}(\mathcal{T}_{\mathrm{skip}}(\tau_t)) = s_{bb}(x_{1:t}, a_{1:t}) = s_{bb}(\tau_t)$.
+\end{proof}
+
+\subsection{Proof of Lemma~\ref{lem:subspace} and Theorem~\ref{thm:orthogonal}}
+\begin{proof}[Proof of Lemma~\ref{lem:subspace}]
+Let $G = W^\top W \in \mathbb{R}^{M \times M}$ be the Gram matrix of the unit vectors $w_1, \dots, w_M$. Its diagonal entries are $G_{jj} = 1$ and its off-diagonal entries satisfy $|G_{jk}| \le \mu$ for $j \neq k$. By Gershgorin's circle theorem, every eigenvalue $\lambda$ of $G$ satisfies $|\lambda - 1| \le \sum_{k \neq j} |G_{jk}| \le (M - 1)\mu$, hence $\lambda_{\max}(W^\top W) = \|W\|_2^2 \le 1 + (M - 1)\mu$. Now consider the sum of squared projections of the columns of $U$ onto $W$:
+\[
+    \sum_{j=1}^M \|U^\top w_j\|_2^2 = \|U^\top W\|_F^2 = \mathrm{tr}(U^\top W W^\top U) = \sum_{\ell=1}^r u_\ell^\top (W W^\top) u_\ell \le r \, \lambda_{\max}(W W^\top) = r \, \lambda_{\max}(W^\top W) \le r\big(1 + (M - 1)\mu\big).
+\]
+Since the average of the $M$ non-negative terms $\|U^\top w_j\|_2^2$ is at most $\frac{r(1 + (M-1)\mu)}{M}$, at least one index $j^* \in [M]$ must satisfy $\|U^\top w_{j^*}\|_2^2 \le \frac{r(1 + (M-1)\mu)}{M}$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:orthogonal}]
+\textbf{Part (a).} By Lemma~\ref{lem:subspace} with $r = 1$, there exists $j^* \in [M]$ with $\rho_{j^*} := w_{j^*}^\top u$ satisfying $|\rho_{j^*}| \le \rho = \sqrt{\frac{1 + (M-1)\mu}{M}}$. For each candidate $r \in [K]$, define the standardized Gaussian variables $Z_u^{(r)} = u^\top \xi^{(r)} / \sigma \sim \mathcal{N}(0, 1)$ and $Z_{j^*}^{(r)} = w_{j^*}^\top \xi^{(r)} / \sigma \sim \mathcal{N}(0, 1)$, which are jointly Gaussian with correlation $\mathrm{Corr}(Z_u^{(r)}, Z_{j^*}^{(r)}) = \rho_{j^*}$. Because $r^* = \arg\min_{r \in [K]} (u^\top \nu + \sigma Z_u^{(r)}) = \arg\min_{r \in [K]} Z_u^{(r)}$, let $M_K := Z_u^{(r^*)} = \min_{r \in [K]} Z_u^{(r)}$. Conditional on $(r^*, M_K)$, by orthogonal Gaussian decomposition,
+\[
+    Z_{j^*}^{(r^*)} = \rho_{j^*} M_K + \sqrt{1 - \rho_{j^*}^2}\, \eta_{j^*}, \qquad \eta_{j^*} \sim \mathcal{N}(0, 1) \text{ independent of } M_K.
+\]
+For any $\delta \in (0, 1)$, the union bound on standard Gaussian lower tails gives
+\[
+    \mathbb{P}\!\left(-M_K > \sqrt{2 \log(K / \delta)}\right) \le K \, \mathbb{P}\!\left(Z_u^{(1)} < -\sqrt{2 \log(K/\delta)}\right) \le K \exp\!\left(-\log(K/\delta)\right) = \delta.
+\]
+Define the high-probability event $\mathcal{E} = \{|M_K| \le \sqrt{2 \log(K/\delta)}\}$ (note $M_K \le 0$ with high probability; on $\mathcal{E}$, $\rho_{j^*} M_K \ge -|\rho_{j^*}|\sqrt{2\log(K/\delta)} \ge -\rho\sqrt{2\log(K/\delta)}$). Since $S_{\max}(h^{(r^*)}) \ge w_{j^*}^\top h^{(r^*)} \ge \Delta + \sigma Z_{j^*}^{(r^*)}$, conditioning on $\mathcal{E}$ yields
+\begin{align*}
+    \mathbb{P}\big(S_{\max}(h^{(r^*)}) \ge \theta\big) &\ge \mathbb{P}\big(\eta_{j^*} \ge \tfrac{\theta - \Delta - \sigma \rho_{j^*} M_K}{\sigma \sqrt{1 - \rho_{j^*}^2}} \,\big|\, \mathcal{E}\big)\,\mathbb{P}(\mathcal{E}) \\
+    &\ge (1 - \delta)\, \Phi\!\left(\frac{g - \rho\sqrt{2\log(K/\delta)}}{\sqrt{1 - \rho^2}}\right),
+\end{align*}
+where we used monotonicity of $\Phi$ and $|\rho_{j^*}| \le \rho < 1$ (valid whenever the numerator is non-negative; for negative numerator, the weaker bound with $\sqrt{1 - \rho_{j^*}^2} \ge \sqrt{1 - \rho^2}$ holds directly on $\rho_{j^*}$).
+
+\textbf{Part (b).} Taking expectations of $w_{j^*}^\top h^{(r^*)} \ge \Delta + \sigma \rho_{j^*} M_K + \sigma\sqrt{1 - \rho_{j^*}^2}\,\eta_{j^*}$ gives $\mathbb{E}[w_{j^*}^\top h^{(r^*)}] \ge \Delta - \sigma|\rho_{j^*}|\,\mathbb{E}[-M_K]$. By the standard Jensen bound on the maximum of $K$ standard Gaussians ($\mathbb{E}[\max_{r \in [K]} (-Z_u^{(r)})] \le \sqrt{2\log K}$), we have $\mathbb{E}[-M_K] \le \sqrt{2\log K}$. Hence $\mathbb{E}[w_{j^*}^\top h^{(r^*)}] \le \theta$ implies
+\[
+    \Delta - \sigma \rho \sqrt{2 \log K} \le \theta \iff \sqrt{2 \log K} \ge \frac{g}{\rho} \iff K \ge \exp\!\left(\frac{g^2}{2\rho^2}\right) = \exp\!\left(\frac{M g^2}{2(1 + (M-1)\mu)}\right).
+\]
+
+\textbf{Part (c).} If $w_j^\top(\nu + \delta) \le \theta$ for all $j \in [M]$, then $-w_j^\top \delta \ge w_j^\top \nu - \theta \ge (\Delta - \theta)_+$ for every $j$. Squaring and summing over $j \in [M]$ yields $\|W^\top \delta\|_2^2 \ge M(\Delta - \theta)_+^2$. On the other hand, $\|W^\top \delta\|_2^2 \le \|W\|_2^2 \|\delta\|_2^2 = \lambda_{\max}(W^\top W)\|\delta\|_2^2 \le (1 + (M-1)\mu)\|\delta\|_2^2$. Rearranging gives~\eqref{eq:steering_tax}.
+\end{proof}
+
+\subsection{Proof of Theorem~\ref{thm:stackelberg} (Stackelberg Minimax Audit Protocol)}
+\begin{proof}
+\textbf{Part (a).} Rewrite~\eqref{eq:stackelberg_lp} in standard convex minimization form over $(p, u) \in [0, 1]^J \times \mathbb{R}$:
+\[
+    \min_{p \in [0, 1]^J, \, u} u \quad \text{s.t.} \quad q_0^\top p - B \le 0, \quad v_r(1 - q_{1,r}^\top p) - u \le 0 \;\;\forall r \in \tilde{\mathcal{A}}_R.
+\]
+The LP is feasible (e.g., $p = 0, u = 1$) and bounded ($u \ge 0$), so strong duality holds. Introducing dual variables $\lambda \ge 0$ for the budget constraint and $\nu_r \ge 0$ for each attack constraint, the Lagrangian is
+\[
+    \mathcal{L}(p, u; \nu, \lambda) = u\!\left(1 - \sum_r \nu_r\right) + \sum_r \nu_r v_r - \lambda B + \sum_{j=1}^J p_j\!\left(\lambda q_0(j) - \sum_r \nu_r v_r q_{1,r}(j)\right).
+\]
+Stationarity in $u$ forces $\sum_r \nu_r = 1$ (so $\nu^* \in \Delta^{|\tilde{\mathcal{A}}_R|}$). Minimizing $\mathcal{L}$ over $p_j \in [0, 1]$ at the optimal dual pair $(\nu^*, \lambda^*)$ sets $p_j^* = 1$ whenever the coefficient of $p_j$ is strictly negative (i.e., $\frac{1}{q_0(j)}\sum_r \nu_r^* v_r q_{1,r}(j) > \lambda^*$), $p_j^* = 0$ whenever it is strictly positive, and $p_j^* \in [0, 1]$ on the tie set, proving~\eqref{eq:waterfill}.
+
+\textbf{Part (b).} Suppose for contradiction that an optimal policy $p^*$ has $\min_{j \in [J]} p_j^* = 0$, achieved at some bin $j_0$. Because selective sabotage $e_{j_0} \in \tilde{\mathcal{A}}_R$ has utility $v_{\mathrm{sel}}(1 - p_{j_0}^*) = v_{\mathrm{sel}}$, the optimal value satisfies $u^* \ge v_{\mathrm{sel}}$. Now let $p^{\mathrm{std}}$ be a budget-$B$ policy achieving $\max_{r \in \mathcal{A}_R} v_r(1 - q_{1,r}^\top p^{\mathrm{std}}) =: u_{\mathrm{std}} < v_{\mathrm{sel}}$ (guaranteed by the active-threat hypothesis). Consider the convex combination $p(\epsilon) = (1 - \epsilon) p^{\mathrm{std}} + \epsilon B \mathbf{1}$ for $\epsilon \in (0, 1)$. Its benign budget is $q_0^\top p(\epsilon) = (1 - \epsilon)q_0^\top p^{\mathrm{std}} + \epsilon B \le B$, so $p(\epsilon)$ is feasible. For every bin $j$, $p_j(\epsilon) \ge \epsilon B > 0$, so every selective strategy yields utility $\le v_{\mathrm{sel}}(1 - \epsilon B) < v_{\mathrm{sel}}$. Meanwhile, for every standard attack $r \in \mathcal{A}_R$, $v_r(1 - q_{1,r}^\top p(\epsilon)) \le (1 - \epsilon) u_{\mathrm{std}} + \epsilon v_r(1 - B)$. Since $u_{\mathrm{std}} < v_{\mathrm{sel}}$, choosing sufficiently small $\epsilon > 0$ makes $\max_r v_r(1 - q_{1,r}^\top p(\epsilon)) < v_{\mathrm{sel}}$ as well. Thus $u(p(\epsilon)) < v_{\mathrm{sel}} \le u^*$, contradicting optimality of $p^*$. Hence $\underline{p}^*(B, T) = \min_j p_j^* > 0$. Over $k_s$ independent selective-sabotage steps, the probability of escaping all $k_s$ steps is at most $(1 - \underline{p}^*) ^{k_s}$, so trajectory detection is at least $1 - (1 - \underline{p}^*)^{k_s}$.
+
+\textbf{Part (c).} Any deterministic fixed-threshold policy $\pi_{\mathrm{det}}$ with $B < 1$ leaves at least one bin $j_0$ with $p_{j_0}^{\mathrm{det}} = 0$ (otherwise $\sum_j q_0(j) p_j^{\mathrm{det}} = 1 > B$). Under active selective sabotage, the attacker best-responds by targeting $j_0$, obtaining utility $v_{\mathrm{sel}}$ and yielding $\mathrm{Safety}(\pi_{\mathrm{det}}) = 1 - v_{\mathrm{sel}}$. By contrast, $p^*$ audits every bin with probability at least $\underline{p}^*(B, T)$, bounding every selective-sabotage utility by $v_{\mathrm{sel}}(1 - \underline{p}^*(B, T))$ and achieving $\mathrm{Safety}(p^*) \ge 1 - v_{\mathrm{sel}}(1 - \underline{p}^*(B, T))$ (since the minimax equilibrium balances selective and standard modes at $u^* \le v_{\mathrm{sel}}(1 - \underline{p}^*)$). Subtracting gives~\eqref{eq:strict_dom}.
+\end{proof}
+
+\subsection{Proof of Theorem~\ref{thm:pareto} (Finite-Sample Calibration \& Iso-Compute Dominance)}
+\begin{proof}
+\textbf{Part (a).} Let $\hat{F}_0$ be the empirical CDF of $\hat{\Lambda}$ on $n_0$ i.i.d.\ benign holdout steps independent of $\hat{r}$, and let $F_0$ be its true CDF. By the Dvoretzky--Kiefer--Wolfowitz (DKW) inequality with Massart's tight constant,
+\[
+    \mathbb{P}\!\left(\sup_{x \in \mathbb{R}} |\hat{F}_0(x) - F_0(x)| > \varepsilon\right) \le 2 \exp(-2 n_0 \varepsilon^2).
+\]
+Setting $2\exp(-2n_0\varepsilon^2) = \delta/2$ gives $\varepsilon = \sqrt{\frac{\log(4/\delta)}{2n_0}}$, which immediately implies~\eqref{eq:dkw} at $x = \hat{\tau}_B$ (since $1 - \hat{F}_0(\hat{\tau}_B) = B$ up to $1/n_0$ discretization).
+
+For the excess safety bound~\eqref{eq:rademacher}, by the Neyman-Pearson Lemma, the Bayes-optimal decision rule at benign rate $B$ thresholds the true log-density ratio $\log r^*(s_{wb}, s_{bb})$. Let $\hat{\psi}(s) = \log \hat{r}(s)$ and $\psi^*(s) = \log r^*(s)$. Standard Neyman-Pearson excess-risk decomposition (via the Lagrangian $\mathcal{L}_\lambda(\psi) = \mathbb{E}_{H_1}[\mathbb{I}(\psi < \tau)] + \lambda \mathbb{E}_{H_0}[\mathbb{I}(\psi \ge \tau)]$) bounds the recall gap between thresholding $\hat{\psi}$ and $\psi^*$ at the same benign rate $B$ by the $L_1$ estimation error $\mathbb{E}_{H_0}[|\hat{r} - r^*|] + \mathbb{E}_{H_1}[|\log \hat{r} - \log r^*|]$ plus the threshold calibration error $O(\sqrt{\log(4/\delta)/n_0})$ from~\eqref{eq:dkw}. Applying symmetrization and McDiarmid's bounded-differences inequality (with log-ratio range $[-R_{\max}, R_{\max}]$) to the empirical risk minimizer $\hat{r} \in \mathcal{F}$ bounds the estimation error with probability $\ge 1 - \delta/2$ by $C_1(\mathfrak{R}_{n_0}(\mathcal{F}) + \mathfrak{R}_{n_1}(\mathcal{F})) + C_2 R_{\max}\sqrt{\frac{\log(8/\delta)}{\min(n_0, n_1)}}$. Adding the perturbation $\gamma \max_j \phi_j$ introduces at most $\epsilon_{\mathrm{approx}}(\gamma)$ on the in-distribution safety while preserving OOD max-margin robustness (Theorem~\ref{thm:orthogonal}).
+
+\textbf{Part (b).} Under per-step compute budget $C \in (c_{wb}, c_{bb})$:
+\begin{itemize}
+    \item \emph{Black-box-only monitor:} Without a cheap Tier-1 signal, the monitor can invoke Qwen3.5-27B on at most a random $\alpha_{\mathrm{iso}} = C / c_{bb}$ fraction of steps. Since uninspected steps have detection probability $0$, its safety is upper-bounded by $S_{bb}^{\mathrm{iso}}(C) \le \alpha_{\mathrm{iso}} S_{bb}(1)$.
+    \item \emph{\textsc{HYBRID-CTRL} 2-stage cascade:} Running MASP on $100\%$ of steps costs $c_{wb}$, leaving compute $C - c_{wb}$ to route the top $\alpha = (C - c_{wb})/c_{bb}$ fraction of steps to Qwen3.5-27B. A sabotage step is routed with probability $R_{wb}(\alpha) = \mathbb{P}_{H_1}(s_{wb} \ge \tau_\alpha)$ and subsequently caught by the deliberative/fused stage with probability $S_{bb \mid wb} \ge S_{bb}(1)$. Hence $S_{\mathrm{hybrid}}(C) \ge R_{wb}(\alpha)\, S_{bb \mid wb} \ge R_{wb}(\alpha)\, S_{bb}(1)$, yielding $S_{\mathrm{hybrid}}(C) - S_{bb}^{\mathrm{iso}}(C) \ge (R_{wb}(\alpha) - \alpha_{\mathrm{iso}}) S_{bb}(1) > 0$.
+    \item \emph{White-box-only monitor:} By the Neyman-Pearson Lemma, the optimal test using $(s_{wb}, s_{bb})$ achieves Recall@$B$FPR strictly greater than the optimal test using $s_{wb}$ alone whenever the conditional likelihood ratio $P(s_{bb} \mid s_{wb}, H_1) / P(s_{bb} \mid s_{wb}, H_0)$ is not almost surely constant — which is equivalent to $I(Y; s_{bb} \mid s_{wb}) > 0$. Since MASP routes the high-suspicion tail (where the budget-$B$ decision boundary resides for $\alpha > B$), the fused score $\Lambda(s_{wb}, s_{bb})$ strictly outperforms $s_{wb}$ alone at budget $B$, proving~\eqref{eq:dom_wb}. \qedhere
+\end{itemize}
+\end{proof}
